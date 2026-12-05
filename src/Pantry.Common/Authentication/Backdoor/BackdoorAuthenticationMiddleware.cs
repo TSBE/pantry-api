@@ -1,6 +1,9 @@
-﻿using System.Security.Claims;
+﻿using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Pantry.Common.Authentication.Diagnostics;
 
 namespace Pantry.Common.Authentication.Backdoor;
 
@@ -11,9 +14,13 @@ public class BackdoorAuthenticationMiddleware
 {
     private const string UserIdHeaderName = "x-user-id";
 
+    private const string ScopesHeaderName = "x-scopes";
+
     private readonly ILogger<BackdoorAuthenticationMiddleware> _logger;
 
     private readonly RequestDelegate _next;
+
+    private readonly string _scopes;
 
     private readonly BackdoorSettings _settings;
 
@@ -37,7 +44,15 @@ public class BackdoorAuthenticationMiddleware
         _next = next;
         _settings = settings;
         _logger = logger;
+
+        _scopes = string.IsNullOrEmpty(settings.Scopes) ? DefaultScope : settings.Scopes;
     }
+
+    /// <summary>
+    ///     Gets the name of the default scope.
+    /// </summary>
+    public static string DefaultScope { get; } =
+        $"backdoor-scope-{Guid.NewGuid().ToString("N", CultureInfo.InvariantCulture)}";
 
     /// <summary>
     ///     Called to execute the middleware.
@@ -48,6 +63,8 @@ public class BackdoorAuthenticationMiddleware
     /// <returns>
     ///     A <see cref="Task" /> representing the asynchronous operation.
     /// </returns>
+    [SuppressMessage("ReSharper", "UnusedMember.Global", Justification = "Called by framework")]
+    [SuppressMessage("Performance", "CA1848:Use the LoggerMessage delegates", Justification = "Just activated in development.")]
     public async Task Invoke(HttpContext context)
     {
         if (context.User.Identity is not { IsAuthenticated: true })
@@ -57,13 +74,7 @@ public class BackdoorAuthenticationMiddleware
             if (userPrincipal != null)
             {
                 context.User = userPrincipal;
-
-                if (_logger.IsEnabled(LogLevel.Warning))
-                {
-                    _logger.LogWarning(
-                        "User {UserId} authenticated via backdoor.",
-                        context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
-                }
+                _logger.UserAuthenticatedViaBackdoor(context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
             }
         }
 
@@ -72,29 +83,29 @@ public class BackdoorAuthenticationMiddleware
 
     private ClaimsPrincipal? GetBackdoorUserPrincipal(HttpContext context)
     {
-        var userId = context.Request.Headers[UserIdHeaderName].FirstOrDefault() ?? _settings.DefaultUserId;
-        if (userId == "anonymous")
+        string? userId = context.Request.Headers[UserIdHeaderName].FirstOrDefault();
+
+        if (string.IsNullOrEmpty(userId))
+        {
+            userId = _settings.DefaultUserId;
+        }
+        else if (userId == "anonymous")
         {
             return null;
         }
 
-        List<Claim> claims = GetClaimsByUserId(userId);
-
-        return new ClaimsPrincipal(new ClaimsIdentity(claims, "backdoor"));
-    }
-
-    private List<Claim> GetClaimsByUserId(string userId)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(userId, nameof(userId));
-
         List<Claim> claims = _settings.ClaimsProvider?.Invoke(userId).ToList() ?? new List<Claim>(3);
 
-        if (claims.All(claim => claim.Type != ClaimTypes.NameIdentifier))
+        if (claims.TrueForAll(claim => claim.Type != ClaimTypes.NameIdentifier))
         {
             claims.Add(new Claim(ClaimTypes.Name, userId));
             claims.Add(new Claim(ClaimTypes.NameIdentifier, userId));
         }
 
-        return claims;
+        string scopes = context.Request.Headers[ScopesHeaderName].FirstOrDefault() ?? _scopes;
+
+        claims.Add(new Claim("scope", scopes));
+
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "backdoor"));
     }
 }

@@ -11,7 +11,6 @@ services:
     container_name: pantry-postgres
     image: postgres
     environment:
-      POSTGRES_PASSWORD: root
       POSTGRES_HOST_AUTH_METHOD: trust
     ports:
       - "5432:5432"
