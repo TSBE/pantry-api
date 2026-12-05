@@ -32,7 +32,7 @@ internal static class Program
             .ConfigureLogging(
                 (hostingContext, logging) =>
                 {
-                    logging.AddConfiguration(hostingContext.Configuration.GetSection("Logging"));
+                    logging.AddConfiguration(hostingContext.Configuration.GetRequiredSection("Logging"));
                     logging.AddConsole();
 
                     logging.Configure(
