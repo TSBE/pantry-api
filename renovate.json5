@@ -17,6 +17,11 @@
   ],
   "packageRules": [
     {
+      "description": "Automerge non-major updates",
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    },
+    {
       "groupName": "Silverback",
       "groupSlug": "silverback",
       "matchPackageNames": [
@@ -49,7 +54,7 @@
       ],
       "groupName": "reviewdog",
       "groupSlug": "reviewdog",
-      "schedule": ["* * * * 1"],
+      "schedule": ["* 2-6 * * 1"],
       "prConcurrentLimit": 1,
       "prHourlyLimit": 1
     }
